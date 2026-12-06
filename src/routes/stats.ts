@@ -1,10 +1,11 @@
 import { Router } from 'express';
-import { getTeamStats, getGamePlayByPlay } from '../services/nhlApi';
+import { getTeamStats } from '../services/nhlApi';
+import { getGameCorsi } from '../services/gameData';
 import { requireNumericParam } from '../validation';
 
 const router = Router();
 
-// GET /api/stats/team - Get team standings/stats
+// GET /api/stats/team
 router.get('/team', async (req, res) => {
   try {
     const stats = await getTeamStats();
@@ -15,57 +16,18 @@ router.get('/team', async (req, res) => {
   }
 });
 
-// GET /api/stats/corsi/:gameId - Corsi (all shot attempts) for a game
+// GET /api/stats/corsi/:gameId
 router.get('/corsi/:gameId', requireNumericParam('gameId'), async (req, res) => {
   try {
     const gameId = Number(req.params.gameId);
-    const pbp = await getGamePlayByPlay(gameId);
-
-    // Corsi events: shots on goal, missed shots, blocked shots, goals.
-    // eventOwnerTeamId is the team that took the attempt (checked against
-    // real NHL data: for blocked shots it is the shooting team, not the
-    // blocker). Shootout attempts aren't part of Corsi.
-    const corsiEvents = ['shot-on-goal', 'missed-shot', 'blocked-shot', 'goal'];
-    const homeTeamId = pbp.homeTeam.id;
-
-    let homeCorsi = 0;
-    let awayCorsi = 0;
-
-    const flow = pbp.plays
-      .filter(play =>
-        corsiEvents.includes(play.typeDescKey) &&
-        play.periodDescriptor.periodType !== 'SO' &&
-        play.details?.eventOwnerTeamId !== undefined)
-      .map(play => {
-        play.details!.eventOwnerTeamId === homeTeamId ? homeCorsi++ : awayCorsi++;
-        return {
-          period: play.periodDescriptor.number,
-          time: play.timeInPeriod,
-          timeRemaining: play.timeRemaining,
-          type: play.typeDescKey,
-          situationCode: play.situationCode,
-          homeCorsi,
-          awayCorsi,
-          differential: homeCorsi - awayCorsi,
-        };
-      });
-
-    const total = homeCorsi + awayCorsi;
-    res.json({
-      homeCorsi,
-      awayCorsi,
-      corsiFor: homeCorsi,
-      corsiAgainst: awayCorsi,
-      corsiPercent: total ? (homeCorsi / total) * 100 : 50,
-      flow,
-    });
+    res.json(await getGameCorsi(gameId));
   } catch (error) {
     console.error('Error calculating Corsi:', error);
     res.status(500).json({ error: 'Failed to calculate Corsi' });
   }
 });
 
-// GET /api/stats/xg-leaders - Get top scorers with xG comparison
+// GET /api/stats/xg-leaders
 router.get('/xg-leaders', async (req, res) => {
   try {
     // This would ideally pull from MoneyPuck CSV data
